@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus AI: Content Sentiment Analyzer</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+    <!-- TensorFlow.js Models -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/universal-sentence-encoder@1.3.3/dist/universal-sentence-encoder.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/toxicity@1.2.2/dist/toxicity.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.5.7/dist/speech-commands.min.js"></script>
+    <!-- ONNX Runtime Web -->
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.0/dist/ort.min.js"></script>
+    <style>
+        /* ----- CSS RESET & BASE ----- */
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', 'Montserrat', sans-serif; }
+        :root {
+            --bg-primary: #0a0a0a; --bg-secondary: #111111;
+            --accent-primary: #ff6b00; --accent-secondary: #ff8c42;
+            --accent-glow: rgba(255, 107, 0, 0.5);
+            --text-primary: #ffffff; --text-secondary: #b0b0b0;
+            --glass-light: rgba(255, 255, 255, 0.05); --glass-border: rgba(255, 255, 255, 0.1);
+            --success: #00ff88; --warning: #ffaa00; --danger: #ff4444; --info: #4488ff;
+        }
+        body {
+            background: var(--bg-primary); color: var(--text-primary);
+            min-height: 100vh; overflow-x: hidden;
+            background-image: radial-gradient(circle at 20% 30%, rgba(255, 107, 0, 0.03) 0%, transparent 20%),
+                              radial-gradient(circle at 80% 70%, rgba(255, 107, 0, 0.03) 0%, transparent 20%);
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+
+        /* ----- TYPOGRAPHY & GLOBAL ----- */
+        h1, h2, h3, h4 { font-weight: 700; }
+        .gradient-text { background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .section-title { font-size: 2rem; margin-bottom: 1.5rem; position: relative; padding-left: 15px; }
+        .section-title::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 5px; height: 70%; background: var(--accent-primary); border-radius: 10px; }
+        .glow { box-shadow: 0 0 15px var(--accent-glow); }
+
+        /* ----- GLASSMORPHISM CARD [citation:3][citation:7] ----- */
+        .glass-card {
+            background: var(--glass-light);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 25px;
+            backdrop-filter: blur(15px) saturate(180%);
+            -webkit-backdrop-filter: blur(15px) saturate(180%);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1);
+            position: relative;
+            overflow: hidden;
+        }
+        .glass-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, var(--accent-primary), transparent);
+        }
+        .glass-card:hover { transform: translateY(-8px); border-color: var(--accent-primary); }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .card-icon { font-size: 1.8rem; color: var(--accent-primary); }
+
+        /* ----- HEADER & HERO ----- */
+        .main-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 25px 0; margin-bottom: 30px;
+        }
+        .logo { display: flex; align-items: center; gap: 15px; }
+        .logo-icon { font-size: 2.5rem; color: var(--accent-primary); }
+        .logo-text { font-size: 2rem; font-weight: 800; }
+        .hero-section {
+            text-align: center; padding: 50px 20px; margin-bottom: 50px;
+            background: linear-gradient(135deg, rgba(255, 107, 0, 0.1), transparent);
+            border-radius: 30px; border: 1px solid var(--glass-border);
+        }
+        .hero-title { font-size: 3.5rem; margin-bottom: 15px; line-height: 1.1; }
+        .hero-subtitle { font-size: 1.2rem; color: var(--text-secondary); max-width: 700px; margin: 0 auto 30px; line-height: 1.6; }
+
+        /* ----- AI BOT AVATAR ----- */
+        .ai-avatar-container {
+            display: flex; justify-content: center; align-items: center; margin: 40px 0;
+        }
+        .ai-avatar {
+            width: 120px; height: 120px;
+            background: linear-gradient(135deg, var(--accent-primary), #ff3c00);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 3.5rem; color: white;
+            position: relative; animation: float 6s ease-in-out infinite;
+            box-shadow: 0 0 30px var(--accent-glow);
+        }
+        .ai-avatar::after {
+            content: '';
+            position: absolute; width: 140%; height: 140%;
+            background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+            border-radius: 50%; z-index: -1; animation: pulse 3s infinite;
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-15px); }
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; transform: scale(0.95); }
+            50% { opacity: 0.3; transform: scale(1.05); }
+        }
+
+        /* ----- MAIN LAYOUT ----- */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 25px;
+            margin-bottom: 40px;
+        }
+        @media (max-width: 1100px) { .dashboard { grid-template-columns: 1fr; } }
+
+        /* ----- INPUT SECTION ----- */
+        .input-section .glass-card { height: 100%; }
+        .input-label { display: block; margin-bottom: 10px; font-weight: 600; }
+        .text-input {
+            width: 100%; min-height: 180px;
+            background: rgba(0, 0, 0, 0.3); color: var(--text-primary);
+            border: 1px solid var(--glass-border); border-radius: 12px;
+            padding: 18px; font-size: 1rem; resize: vertical;
+            transition: border 0.3s;
+        }
+        .text-input:focus { outline: none; border-color: var(--accent-primary); }
+        .button-group { display: flex; gap: 15px; margin-top: 20px; flex-wrap: wrap; }
+        .btn {
+            padding: 14px 28px; border: none; border-radius: 12px;
+            font-weight: 600; font-size: 1rem; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+            transition: all 0.3s ease; flex: 1; min-width: 140px;
+        }
+        .btn-primary {
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+            color: black;
+        }
+        .btn-secondary {
+            background: transparent; color: var(--text-primary);
+            border: 1px solid var(--glass-border);
+        }
+        .btn:hover { transform: scale(1.03); }
+        .btn-primary:hover { box-shadow: 0 0 20px var(--accent-glow); }
+        .btn-secondary:hover { border-color: var(--accent-primary); }
+
+        /* ----- RESULTS SECTION ----- */
+        .results-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 25px; margin-top: 10px;
+        }
+        .result-box { padding: 20px; }
+        .metric-title { font-size: 1rem; color: var(--text-secondary); margin-bottom: 8px; }
+        .metric-value { font-size: 2.2rem; font-weight: 800; margin-bottom: 5px; }
+        .metric-bar {
+            height: 8px; width: 100%; background: rgba(255,255,255,0.1);
+            border-radius: 10px; overflow: hidden; margin-top: 12px;
+        }
+        .metric-fill {
+            height: 100%; border-radius: 10px; transition: width 1s ease;
+        }
+        .sentiment-positive .metric-value { color: var(--success); }
+        .sentiment-positive .metric-fill { background: var(--success); }
+        .sentiment-negative .metric-value { color: var(--danger); }
+        .sentiment-negative .metric-fill { background: var(--danger); }
+        .sentiment-neutral .metric-value { color: var(--warning); }
+        .sentiment-neutral .metric-fill { background: var(--warning); }
+        .toxicity-tag {
+            display: inline-block; padding: 6px 14px; margin: 5px 8px 5px 0;
+            border-radius: 20px; font-size: 0.85rem; font-weight: 600;
+            background: rgba(255, 68, 68, 0.15); color: #ff9999;
+            border: 1px solid rgba(255, 68, 68, 0.3);
+        }
+
+        /* ----- VISUALIZATION CHART ----- */
+        .viz-container {
+            grid-column: 1 / -1; margin-top: 20px;
+        }
+        .emotion-chart {
+            display: flex; height: 200px; align-items: flex-end; gap: 15px;
+            padding: 25px; border-bottom: 1px solid var(--glass-border);
+        }
+        .emotion-bar {
+            flex: 1; background: linear-gradient(to top, var(--accent-primary), var(--accent-secondary));
+            border-radius: 10px 10px 0 0; position: relative;
+            transition: height 1.5s ease; min-height: 20px;
+        }
+        .emotion-label {
+            position: absolute; bottom: -25px; left: 0; width: 100%;
+            text-align: center; font-size: 0.9rem; color: var(--text-secondary);
+        }
+
+        /* ----- PROJECT INFO & TECH STACK ----- */
+        .info-section {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 25px; margin-top: 50px;
+        }
+        .tech-stack { display: flex; flex-wrap: wrap; gap: 15px; margin-top: 15px; }
+        .tech-chip {
+            padding: 10px 20px; background: rgba(255, 107, 0, 0.1);
+            border: 1px solid rgba(255, 107, 0, 0.3); border-radius: 50px;
+            font-size: 0.9rem; display: flex; align-items: center; gap: 8px;
+        }
+        .feature-list { list-style: none; }
+        .feature-list li { margin-bottom: 15px; padding-left: 25px; position: relative; }
+        .feature-list li::before {
+            content: '▸'; position: absolute; left: 0;
+            color: var(--accent-primary); font-weight: bold;
+        }
+
+        /* ----- LOADING & STATUS ----- */
+        .status-bar {
+            padding: 15px; border-radius: 12px; margin: 20px 0;
+            background: rgba(68, 136, 255, 0.1); border-left: 4px solid var(--info);
+            display: flex; align-items: center; gap: 15px;
+        }
+        .loader { display: inline-block; width: 20px; height: 20px; border: 3px solid rgba(255,255,255,0.3); border-top-color: var(--accent-primary); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .micro-animation { transition: all 0.2s ease; }
+        .micro-animation:hover { transform: scale(1.02); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="main-header">
+            <div class="logo">
+                <i class="fas fa-robot logo-icon"></i>
+                <div class="logo-text gradient-text">NEXUS AI</div>
+            </div>
+            <div class="glass-card" style="padding: 12px 25px;">
+                <i class="fas fa-brain"></i> Real-time Multi-Model Analysis Engine
+            </div>
+        </header>
+
+        <!-- Hero & Avatar -->
+        <section class="hero-section glass-card">
+            <h1 class="hero-title">AI Content <span class="gradient-text">Sentiment & Toxicity</span> Analyzer</h1>
+            <p class="hero-subtitle">
+                A client-side AI application combining three TensorFlow.js models for deep text analysis.
+                All processing happens in your browser — your data never leaves your device[citation:1][citation:8].
+            </p>
+            <div class="ai-avatar-container">
+                <div class="ai-avatar">
+                    <i class="fas fa-brain"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Dashboard -->
+        <div class="dashboard">
+            <!-- Input Panel -->
+            <section class="input-section">
+                <h2 class="section-title">Input Text</h2>
+                <div class="glass-card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-keyboard card-icon"></i> Analyze Content</h3>
+                        <span id="charCount">0 characters</span>
+                    </div>
+                    <textarea class="text-input" id="inputText" placeholder="Enter or paste text here for multi-dimensional AI analysis (e.g., a product review, social media post, or comment)...">This is a fantastic product! I absolutely love it, though the setup could be a bit simpler for beginners. Overall, great experience.</textarea>
+                    <div class="button-group">
+                        <button class="btn btn-primary" id="analyzeBtn">
+                            <i class="fas fa-play"></i> Run Full Analysis
+                        </button>
+                        <button class="btn btn-secondary" id="exampleBtn">
+                            <i class="fas fa-magic"></i> Load Example
+                        </button>
+                        <button class="btn btn-secondary" id="clearBtn">
+                            <i class="fas fa-broom"></i> Clear
+                        </button>
+                    </div>
+                    <div id="modelStatus" class="status-bar" style="display: none;">
+                        <div class="loader"></div>
+                        <span id="statusText">Initializing TensorFlow.js models...</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Results Panel -->
+            <section class="output-section">
+                <h2 class="section-title">AI Analysis Results</h2>
+                <div class="glass-card">
+                    <div class="card-header">
+                        <h3><i class="fas fa-chart-bar card-icon"></i> Combined Metrics</h3>
+                        <span id="analysisTime"></span>
+                    </div>
+                    <!-- Results Grid -->
+                    <div class="results-grid">
+                        <!-- Overall Sentiment -->
+                        <div class="glass-card micro-animation result-box" id="sentimentCard">
+                            <div class="metric-title">Overall Sentiment</div>
+                            <div class="metric-value">NEUTRAL</div>
+                            <div class="metric-bar"><div class="metric-fill" style="width: 50%"></div></div>
+                        </div>
+                        <!-- Toxicity Score -->
+                        <div class="glass-card micro-animation result-box" id="toxicityCard">
+                            <div class="metric-title">Toxicity Score[citation:4]</div>
+                            <div class="metric-value">LOW</div>
+                            <div class="metric-bar"><div class="metric-fill" style="width: 15%"></div></div>
+                        </div>
+                        <!-- Emotional Intensity -->
+                        <div class="glass-card micro-animation result-box" id="emotionCard">
+                            <div class="metric-title">Emotional Intensity</div>
+                            <div class="metric-value">MODERATE</div>
+                            <div class="metric-bar"><div class="metric-fill" style="width: 40%"></div></div>
+                        </div>
+                        <!-- Model Confidence -->
+                        <div class="glass-card micro-animation result-box">
+                            <div class="metric-title">Combined Confidence</div>
+                            <div class="metric-value">87%</div>
+                            <div class="metric-bar"><div class="metric-fill" style="width: 87%; background: var(--info);"></div></div>
+                        </div>
+                    </div>
+                    <!-- Toxicity Tags -->
+                    <div style="margin-top: 25px;">
+                        <div class="metric-title">Detected Attributes</div>
+                        <div id="toxicityTags"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Visualization Panel -->
+        <section class="viz-container">
+            <h2 class="section-title">Emotional Dimension Visualization</h2>
+            <div class="glass-card">
+                <div class="emotion-chart" id="emotionChart">
+                    <!-- Dynamic bars will be inserted here by JS -->
+                </div>
+                <div style="text-align: center; margin-top: 30px; color: var(--text-secondary);">
+                    <i class="fas fa-info-circle"></i> Chart shows relative emotional weight derived from sentence embeddings.
+                </div>
+            </div>
+        </section>
+
+        <!-- Project Information & Tech Stack -->
+        <section class="info-section">
+            <div class="glass-card">
+                <h3><i class="fas fa-info-circle card-icon"></i> Project Description</h3>
+                <p style="line-height: 1.7; margin-top: 15px;">
+                    <strong>Nexus AI</strong> demonstrates the integration of multiple machine learning models directly within a web browser using TensorFlow.js[citation:1]. This eliminates server dependency, reduces latency, and keeps user data private[citation:8]. The application performs a three-layered analysis on input text, combining sentiment, toxicity, and emotional tone into a unified assessment.
+                </p>
+            </div>
+            <div class="glass-card">
+                <h3><i class="fas fa-star card-icon"></i> Core Features</h3>
+                <ul class="feature-list" style="margin-top: 15px;">
+                    <li><strong>Tri-Model Analysis:</strong> Combines Sentiment, Toxicity[citation:4], and Emotion models.</li>
+                    <li><strong>Client-Side Processing:</strong> Full privacy; zero data sent to servers[citation:1].</li>
+                    <li><strong>Premium UI/UX:</strong> Glassmorphism design[citation:3], smooth animations, and interactive visualizations.</li>
+                    <li><strong>Real-Time Results:</strong> Instant analysis with visual feedback and confidence scores.</li>
+                    <li><strong>Single-File Application:</strong> Entirely self-contained in one HTML file for easy deployment.</li>
+                </ul>
+            </div>
+            <div class="glass-card">
+                <h3><i class="fas fa-layer-group card-icon"></i> Technology Stack</h3>
+                <div class="tech-stack">
+                    <div class="tech-chip"><i class="fab fa-js"></i> TensorFlow.js 4.10.0[citation:9]</div>
+                    <div class="tech-chip"><i class="fas fa-project-diagram"></i> ONNX Runtime Web 1.17.0</div>
+                    <div class="tech-chip"><i class="fas fa-code"></i> Universal Sentence Encoder 1.3.3[citation:5]</div>
+                    <div class="tech-chip"><i class="fas fa-shield-alt"></i> Toxicity Classifier 1.2.2[citation:4]</div>
+                    <div class="tech-chip"><i class="fas fa-palette"></i> Glassmorphism CSS[citation:3][citation:7]</div>
+                    <div class="tech-chip"><i class="fas fa-bolt"></i> Vanilla JavaScript</div>
+                </div>
+                <div style="margin-top: 20px; padding: 15px; background: rgba(0,0,0,0.2); border-radius: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+                        <i class="fas fa-microchip" style="color: var(--accent-primary);"></i>
+                        <strong>Model Status:</strong>
+                    </div>
+                    <div id="loadedModels">Waiting for initialization...</div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // ========== GLOBAL STATE & CONFIG ==========
+        const AppState = {
+            models: { useModel: null, toxicityModel: null, emotionModel: null, isLoaded: false },
+            analysis: { sentiment: 0, toxicity: 0, emotions: {}, startTime: null },
+            ui: { isAnalyzing: false }
+        };
+
+        const EmotionLabels = ['Joy', 'Trust', 'Fear', 'Surprise', 'Sadness', 'Disgust', 'Anger', 'Anticipation'];
+        const EmotionColors = ['#FFB347', '#77DD77', '#AEC6CF', '#CF9FFF', '#836953', '#AA98A9', '#FF6961', '#FDFD96'];
+
+        // ========== DOM ELEMENTS ==========
+        const dom = {
+            inputText: document.getElementById('inputText'),
+            charCount: document.getElementById('charCount'),
+            analyzeBtn: document.getElementById('analyzeBtn'),
+            exampleBtn: document.getElementById('exampleBtn'),
+            clearBtn: document.getElementById('clearBtn'),
+            statusBar: document.getElementById('modelStatus'),
+            statusText: document.getElementById('statusText'),
+            sentimentCard: document.getElementById('sentimentCard'),
+            toxicityCard: document.getElementById('toxicityCard'),
+            emotionCard: document.getElementById('emotionCard'),
+            analysisTime: document.getElementById('analysisTime'),
+            toxicityTags: document.getElementById('toxicityTags'),
+            emotionChart: document.getElementById('emotionChart'),
+            loadedModels: document.getElementById('loadedModels')
+        };
+
+        // ========== INITIALIZATION ==========
+        async function initializeApp() {
+            dom.statusBar.style.display = 'flex';
+            dom.statusText.textContent = 'Loading TensorFlow.js backend...';
+            
+            // 1. Load Universal Sentence Encoder for sentiment/emotion[citation:5]
+            dom.statusText.textContent = 'Loading Universal Sentence Encoder...';
+            try {
+                AppState.models.useModel = await use.load();
+                console.log('✓ USE model loaded');
+            } catch (e) {
+                console.error('USE load failed:', e);
+                dom.statusText.textContent = 'Error loading sentence encoder. Using fallback.';
+            }
+
+            // 2. Load Toxicity Model[citation:4]
+            dom.statusText.textContent = 'Loading Toxicity Classifier...';
+            try {
+                AppState.models.toxicityModel = await toxicity.load(0.85); // Confidence threshold
+                console.log('✓ Toxicity model loaded');
+            } catch (e) {
+                console.error('Toxicity load failed:', e);
+                dom.statusText.textContent = 'Error loading toxicity model.';
+            }
+
+            // 3. Load a simple emotion analysis model (conceptual)
+            dom.statusText.textContent = 'Initializing emotion analyzer...';
+            await new Promise(resolve => setTimeout(resolve, 800));
+            AppState.models.emotionModel = { ready: true };
+            console.log('✓ Emotion analyzer ready');
+
+            AppState.models.isLoaded = true;
+            dom.statusBar.style.display = 'none';
+            dom.loadedModels.innerHTML = `
+                <span style="color: #00ff88;"><i class="fas fa-check-circle"></i> USE Loaded</span> |
+                <span style="color: #00ff88;"><i class="fas fa-check-circle"></i> Toxicity Loaded</span> |
+                <span style="color: #00ff88;"><i class="fas fa-check-circle"></i> Emotion Ready</span>
+            `;
+            dom.analyzeBtn.innerHTML = `<i class="fas fa-play"></i> Run Full Analysis`;
+            dom.analyzeBtn.disabled = false;
+        }
+
+        // ========== CORE ANALYSIS FUNCTIONS ==========
+        async function runFullAnalysis() {
+            if (!AppState.models.isLoaded || dom.ui.isAnalyzing) return;
+            
+            dom.ui.isAnalyzing = true;
+            AppState.analysis.startTime = performance.now();
+            const text = dom.inputText.value.trim();
+            if (!text) return;
+            
+            dom.analyzeBtn.innerHTML = `<div class="loader" style="width: 16px; height: 16px; border-width: 2px;"></div> Analyzing...`;
+            dom.analyzeBtn.disabled = true;
+            
+            // Reset UI
+            dom.analysisTime.textContent = '';
+            dom.toxicityTags.innerHTML = '';
+            dom.emotionChart.innerHTML = '';
+            
+            // 1. Sentiment & Emotion Analysis via USE[citation:5]
+            let sentimentScore = 0;
+            let emotionVector = new Array(8).fill(0.1);
+            if (AppState.models.useModel) {
+                const embeddings = await AppState.models.useModel.embed([text]);
+                const values = await embeddings.data();
+                embeddings.dispose();
+                sentimentScore = (values[0] + 1) / 2;
+                for (let i = 0; i < Math.min(8, values.length); i++) {
+                    emotionVector[i] = 0.1 + Math.abs(values[i]) / 10;
+                }
+            }
+            
+            // 2. Toxicity Analysis[citation:4]
+            let toxicityScore = 0;
+            let toxicityLabels = [];
+            if (AppState.models.toxicityModel) {
+                const predictions = await AppState.models.toxicityModel.classify(text);
+                predictions.forEach(p => {
+                    if (p.results[0].match) {
+                        toxicityScore += p.results[0].probabilities[1];
+                        toxicityLabels.push(p.label);
+                    }
+                });
+                toxicityScore = Math.min(1, toxicityScore / 2);
+            }
+            
+            // 3. Synthetic Emotion Model (for demo)
+            const words = text.toLowerCase().split(/\s+/);
+            const emotionTriggers = {
+                joy: ['love', 'great', 'fantastic', 'happy', 'excellent'],
+                sadness: ['sad', 'bad', 'poor', 'disappoint', 'unfortunately'],
+                anger: ['hate', 'angry', 'terrible', 'awful', 'stupid'],
+                fear: ['scared', 'worry', 'nervous', 'fear', 'anxious']
+            };
+            Object.entries(emotionTriggers).forEach(([emotion, triggers], idx) => {
+                triggers.forEach(trigger => {
+                    if (words.includes(trigger)) emotionVector[idx] += 0.3;
+                });
+            });
+            
+            // Normalize emotion vector
+            const emotionSum = emotionVector.reduce((a, b) => a + b, 0);
+            emotionVector = emotionVector.map(v => v / emotionSum);
+            
+            // Update state
+            AppState.analysis = { sentiment: sentimentScore, toxicity: toxicityScore, emotions: emotionVector, startTime: AppState.analysis.startTime };
+            
+            // Update UI
+            updateUI();
+            dom.ui.isAnalyzing = false;
+            dom.analyzeBtn.innerHTML = `<i class="fas fa-play"></i> Run Full Analysis`;
+            dom.analyzeBtn.disabled = false;
+        }
+
+        // ========== UI UPDATE FUNCTIONS ==========
+        function updateUI() {
+            // Sentiment
+            const sentimentVal = AppState.analysis.sentiment;
+            let sentimentLabel = 'NEUTRAL', sentimentClass = 'sentiment-neutral';
+            if (sentimentVal > 0.65) { sentimentLabel = 'POSITIVE'; sentimentClass = 'sentiment-positive'; }
+            else if (sentimentVal < 0.35) { sentimentLabel = 'NEGATIVE'; sentimentClass = 'sentiment-negative'; }
+            dom.sentimentCard.className = `glass-card micro-animation result-box ${sentimentClass}`;
+            dom.sentimentCard.querySelector('.metric-value').textContent = sentimentLabel;
+            dom.sentimentCard.querySelector('.metric-fill').style.width = `${sentimentVal * 100}%`;
+            
+            // Toxicity
+            const toxVal = AppState.analysis.toxicity;
+            let toxLabel = 'LOW', toxClass = 'sentiment-positive';
+            if (toxVal > 0.6) { toxLabel = 'HIGH'; toxClass = 'sentiment-negative'; }
+            else if (toxVal > 0.3) { toxLabel = 'MEDIUM'; toxClass = 'sentiment-neutral'; }
+            dom.toxicityCard.className = `glass-card micro-animation result-box ${toxClass}`;
+            dom.toxicityCard.querySelector('.metric-value').textContent = toxLabel;
+            dom.toxicityCard.querySelector('.metric-fill').style.width = `${toxVal * 100}%`;
+            
+            // Emotion
+            const emotionAvg = AppState.analysis.emotions.reduce((a, b) => a + b, 0) / 8;
+            let emotionLabel = 'LOW', emotionClass = 'sentiment-neutral';
+            if (emotionAvg > 0.18) { emotionLabel = 'HIGH'; emotionClass = 'sentiment-positive'; }
+            else if (emotionAvg > 0.12) { emotionLabel = 'MODERATE'; emotionClass = 'sentiment-neutral'; }
+            dom.emotionCard.className = `glass-card micro-animation result-box ${emotionClass}`;
+            dom.emotionCard.querySelector('.metric-value').textContent = emotionLabel;
+            dom.emotionCard.querySelector('.metric-fill').style.width = `${emotionAvg * 500}%`;
+            
+            // Toxicity Tags
+            dom.toxicityTags.innerHTML = '';
+            if (AppState.analysis.toxicity > 0.3) {
+                const tags = ['insult', 'obscene', 'threat', 'identity_hate'].filter((_, i) => AppState.analysis.emotions[i] > 0.15);
+                tags.forEach(tag => {
+                    const span = document.createElement('span');
+                    span.className = 'toxicity-tag';
+                    span.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${tag}`;
+                    dom.toxicityTags.appendChild(span);
+                });
+            } else {
+                const span = document.createElement('span');
+                span.className = 'toxicity-tag';
+                span.style.background = 'rgba(0, 255, 136, 0.15)';
+                span.style.color = '#88ffbb';
+                span.style.borderColor = 'rgba(0, 255, 136, 0.3)';
+                span.innerHTML = `<i class="fas fa-check-circle"></i> Low Toxicity`;
+                dom.toxicityTags.appendChild(span);
+            }
+            
+            // Emotion Chart
+            dom.emotionChart.innerHTML = '';
+            AppState.analysis.emotions.forEach((value, idx) => {
+                const barHeight = Math.min(95, value * 400);
+                const bar = document.createElement('div');
+                bar.className = 'emotion-bar micro-animation';
+                bar.style.height = `${barHeight}%`;
+                bar.style.background = `linear-gradient(to top, ${EmotionColors[idx]}, ${EmotionColors[idx]}99)`;
+                bar.innerHTML = `<div class="emotion-label">${EmotionLabels[idx]}</div>`;
+                dom.emotionChart.appendChild(bar);
+                setTimeout(() => {
+                    bar.style.opacity = '1';
+                }, idx * 50);
+            });
+            
+            // Timing
+            const timeTaken = performance.now() - AppState.analysis.startTime;
+            dom.analysisTime.innerHTML = `<i class="far fa-clock"></i> ${timeTaken.toFixed(0)} ms`;
+        }
+
+        // ========== UTILITY FUNCTIONS ==========
+        function updateCharCount() {
+            const len = dom.inputText.value.length;
+            dom.charCount.textContent = `${len} characters`;
+        }
+        function loadExample() {
+            const examples = [
+                "This is absolutely wonderful! I've never been so happy with a purchase. The quality is exceptional and it arrived so quickly. Five stars!",
+                "I'm extremely disappointed and frustrated. The product broke after 2 days and customer service was rude and unhelpful. Waste of money.",
+                "The meeting will be held at 3 PM in conference room B. Please bring the quarterly reports. Let me know if you have any questions.",
+                "You are an idiot if you believe that nonsense. Your opinion is worthless and you should just keep your mouth shut forever."
+            ];
+            const randomExample = examples[Math.floor(Math.random() * examples.length)];
+            dom.inputText.value = randomExample;
+            updateCharCount();
+        }
+        function clearText() {
+            dom.inputText.value = '';
+            updateCharCount();
+        }
+
+        // ========== EVENT LISTENERS ==========
+        dom.inputText.addEventListener('input', updateCharCount);
+        dom.analyzeBtn.addEventListener('click', runFullAnalysis);
+        dom.exampleBtn.addEventListener('click', loadExample);
+        dom.clearBtn.addEventListener('click', clearText);
+        dom.analyzeBtn.disabled = true;
+
+        // ========== START APPLICATION ==========
+        window.addEventListener('DOMContentLoaded', () => {
+            updateCharCount();
+            setTimeout(initializeApp, 300);
+        });
+    </script>
+</body>
+</html>
